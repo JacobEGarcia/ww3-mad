@@ -1,0 +1,152 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BRINK · A Deterrence Study</title>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,300;9..144,600&family=IBM+Plex+Mono:wght@400;500&family=Inter:wght@400;500&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0b0d0a;font-family:Inter,sans-serif;color:#dfe4d4;display:flex;flex-direction:column;align-items:center;min-height:100vh}
+h1{font-family:Fraunces,serif;font-weight:600;font-size:23px;margin:20px 0 2px;letter-spacing:.14em}
+h1 em{font-style:normal;font-weight:300;color:#c96a4a}
+.sub{font-family:'IBM Plex Mono',monospace;font-size:11px;color:#8a917e;margin-bottom:12px}
+#wrap{display:flex;gap:14px;align-items:flex-start}
+#frame{border:1px solid #272b24;border-radius:10px;padding:10px;background:#11140f;box-shadow:0 12px 50px rgba(0,0,0,.6)}
+canvas{display:block;border-radius:4px}
+#side{width:280px;font-family:'IBM Plex Mono',monospace;font-size:12px}
+#card{border:1px solid #272b24;border-radius:10px;background:#11140f;padding:14px 16px;min-height:150px}
+#card h2{font-family:Fraunces,serif;font-size:16px;margin:0 0 6px;color:#ece4d2}
+#card p{color:#a8ae9a;line-height:1.55;font-size:11.5px;margin:0 0 10px}
+.ch{display:block;width:100%;text-align:left;font:inherit;font-size:11.5px;background:#191d15;color:#dfe4d4;border:1px solid #33382c;border-radius:5px;padding:8px 10px;margin-top:6px;cursor:pointer}
+.ch:hover{border-color:#c96a4a}
+#log{border:1px solid #272b24;border-radius:10px;background:#0d0f0b;padding:10px 14px;margin-top:12px;height:170px;overflow:hidden;font-size:10.5px;line-height:1.65;color:#7d8471}
+#log .bad{color:#c96a4a}#log .good{color:#8ab88a}
+</style></head><body>
+<h1>B R <em>I</em> N K</h1><div class="sub">a deterrence study · two fictional powers · nobody wins an exchange</div>
+<div id="wrap"><div id="frame"><canvas id="c" width="640" height="520"></canvas></div>
+<div id="side"><div id="card"></div><div id="log"></div></div></div>
+<script>
+const C=document.getElementById('c'),X=C.getContext('2d'),W=640,H=520;
+const CARD=document.getElementById('card'),LOG=document.getElementById('log');
+// fictional landmasses (unit coords) - WESTMARCH left, EASTREACH right
+const WM=[[.06,.3],[.16,.18],[.28,.22],[.34,.34],[.3,.48],[.36,.6],[.26,.74],[.16,.7],[.08,.56],[.04,.44]];
+const ER=[[.64,.24],[.76,.16],[.9,.24],[.96,.4],[.9,.56],[.94,.7],[.8,.78],[.68,.68],[.62,.5],[.6,.36]];
+const SILOS_W=[[.12,.35],[.2,.5],[.15,.6],[.26,.32]];
+const SILOS_E=[[.72,.3],[.84,.34],[.78,.55],[.68,.48],[.88,.6]];
+const CITIES_W=[[.14,.42],[.24,.62],[.3,.4]];
+const CITIES_E=[[.76,.42],[.86,.5],[.7,.6]];
+let defcon=5,tension=12,opinion=70,turn=0,arcs=[],booms=[],state='title',logLines=[];
+const DECK=[
+ {t:'EXERCISE DRIFT',d:'Eastreach announces naval exercises inside the Greywater Strait. Their fleet is eleven miles from your territorial line.',
+  c:[['Move a carrier group to shadow them',8,-6],['File a protest and keep distance',-3,4],['Quietly open the backchannel',-8,2]]},
+ {t:'SATELLITE BLINDED',d:'One of your early-warning birds over the pole goes dark. It could be debris. It could be a laser.',
+  c:[['Assume malfunction, say nothing',-2,-2],['Raise readiness of the northern line',6,-4],['Ask their ambassador directly',-6,3]]},
+ {t:'THE PARADE',d:'Eastreach rolls a new road-mobile launcher through Unity Square on live television. Your analysts disagree on whether the warheads are real.',
+  c:[['Match with a readiness drill of your own',7,-5],['Publish your satellite photos',3,-8],['Let it pass in silence',-4,2]]},
+ {t:'FALSE CONTACT',d:'A radar site reports four inbound tracks for ninety seconds, then loses them. The computers say geese. The computers have been wrong before.',
+  c:[['Scramble interceptors anyway',6,-3],['Hold and cross-check with another site',-5,3],['Call the hotline and describe what you saw',-9,4]]},
+ {t:'COUP WHISPERS',d:'Your station chief reports unrest in the Eastreach general staff. Hardliners may force the premier\'s hand to look strong.',
+  c:[['Offer the premier a face-saving summit',-10,5],['Exploit it - fund the opposition',10,-12],['Say nothing and watch',2,0]]},
+ {t:'SUBMARINE SHADOW',d:'An Eastreach boomer has gone quiet somewhere in the North Deep. Your hunters have lost her.',
+  c:[['Surge every hunter you have',7,-4],['Broadcast her last position to the press',4,-9],['Send a private note: we know, stand down',-7,2]]},
+ {t:'THE TREATY LAPSES',d:'The old arms treaty expires at midnight. Both capitals want the other to propose the extension.',
+  c:[['Propose the extension first',-9,6],['Let it lapse and modernize',9,-8],['Trade: extension for inspection rights',-6,4]]},
+ {t:'MOBILIZATION',d:'Eastreach reservists are being called up. Their official line is flood relief. It is not flood season.',
+  c:[['Call up your own reserves',8,-6],['Put it on television and shame them',3,-6],['Ask for a joint inspection of the flood zone',-8,3]]},
+ {t:'DECAPITATION DRILL',d:'Your war college runs the annual decapitation exercise. Eastreach knows the date. Their bombers just went on strip alert.',
+  c:[['Shrink the drill and tell them so',-7,4],['Run it at full scale',7,-5],['Run it but recall the bombers first',-4,1]]},
+ {t:'THE ULTIMATUM',d:'Eastreach demands you withdraw from the Meridian Pact within thirty days. Their premier looks tired. The generals behind him do not.',
+  c:[['Refuse publicly, negotiate privately',-4,2],['Refuse, full stop',9,-9],['Offer a staged drawdown',-7,-2]]}];
+function log(t,cls){logLines.unshift({t,c:cls||''});if(logLines.length>9)logLines.pop();
+ LOG.innerHTML=logLines.map(l=>'<div class="'+l.c+'">'+l.t+'</div>').join('');}
+function showCard(){
+ if(state==='over')return;
+ const e=DECK[turn%DECK.length];
+ CARD.innerHTML='<h2>'+e.t+'</h2><p>'+e.d+'</p>'+
+  e.c.map((c,i)=>'<button class="ch" data-i="'+i+'">'+(i+1)+'. '+c[0]+'</button>').join('');}
+CARD.addEventListener('click',ev=>{
+ const b=ev.target.closest('.ch');if(!b)return;
+ if(state==='title'){state='play';log('You take the watch. DEFCON 5. Tension low.','good');showCard();return;}
+ if(state==='over'){reset();return;}
+ const e=DECK[turn%DECK.length],c=e.c[+b.dataset.i];
+ tension=Math.max(0,Math.min(100,tension+c[1]));
+ opinion=Math.max(0,Math.min(100,opinion+c[2]));
+ log(e.t+': '+c[0].toLowerCase()+'. '+(c[1]>0?'tension +'+c[1]:'tension '+c[1]),c[1]>5?'bad':c[1]<0?'good':'');
+ turn++;
+ defcon=tension>85?1:tension>65?2:tension>40?3:tension>18?4:5;
+ // escalation events
+ if(tension>65&&Math.random()<.35){log('warning: eastreach has dispersed its bomber force.','bad');}
+ if(tension>=100){exchange();return;}
+ if(opinion<=0){log('Your cabinet removes you. The study ends in recall.','bad');state='over';showOver('RECALL','Your own cabinet ended your watch before Eastreach could.');return;}
+ if(turn>=10&&tension<40){state='over';
+  log('The season of crisis passes. Both fleets go home.','good');
+  showOver('STAND-DOWN','Ten crises weathered. The arsenals stayed in their holes. History will never know your name - which was the point.');
+  return;}
+ if(turn>=10){state='over';
+  showOver('FROZEN PEACE','You reach the end of the crisis deck with the arsenals intact but the tension unresolved. The next watch inherits the brink.');
+  return;}
+ showCard();});
+function exchange(){state='over';
+ log('LAUNCH DETECTED. Multiple tracks.','bad');
+ SILOS_E.forEach(s=>{const t=CITIES_W[Math.random()*CITIES_W.length];
+  arcs.push({x0:s[0]*W,y0:s[1]*H,x1:t[0]*W,y1:t[1]*H,t:0,c:'#e8b84a'});});
+ SILOS_W.forEach(s=>{const t=CITIES_E[Math.random()*CITIES_E.length];
+  arcs.push({x0:s[0]*W,y0:s[1]*H,x1:t[0]*W,y1:t[1]*H,t:0,c:'#c96a4a'});});
+ showOver('EXCHANGE','The board fills with arcs, then with quiet. Deterrence failed at the exact moment it was needed. There are no winners to brief.');}
+function showOver(h,d){CARD.innerHTML='<h2>'+h+'</h2><p>'+d+'</p><button class="ch">run the study again</button>';}
+function reset(){state='title';defcon=5;tension=12;opinion=70;turn=0;arcs=[];booms=[];logLines=[];
+ log('A deterrence study. Ten crises. Keep the arsenals in the ground.');
+ CARD.innerHTML='<h2>THE WATCH FLOOR</h2><p>You hold the watch for Westmarch. Eastreach holds theirs. Every crisis offers three doors. Tension at 100 means launch. Keep it under 40 for ten turns and both sides go home.</p><button class="ch">take the watch</button>';}
+reset();
+function land(poly,c1,c2){X.beginPath();poly.forEach((p,i)=>{const x=p[0]*W,y=p[1]*H;i?X.lineTo(x,y):X.moveTo(x,y);});
+ X.closePath();X.fillStyle=c1;X.fill();X.strokeStyle=c2;X.lineWidth=1.5;X.stroke();}
+let frame=0;
+function draw(){frame++;
+ X.fillStyle='#0d100c';X.fillRect(0,0,W,H);
+ // polar-style grid
+ X.strokeStyle='rgba(138,145,126,.14)';X.lineWidth=1;
+ for(let r=60;r<340;r+=55){X.beginPath();X.arc(W/2,H/2,r,0,7);X.stroke();}
+ X.beginPath();X.moveTo(W/2,0);X.lineTo(W/2,H);X.moveTo(0,H/2);X.lineTo(W,H/2);X.stroke();
+ land(WM,'#1d2418','#3d4a34');land(ER,'#241d18','#4a3a2e');
+ X.fillStyle='#8ab88a';X.font='500 10px "IBM Plex Mono"';X.textAlign='center';
+ X.fillText('W E S T M A R C H',W*.2,H*.85);
+ X.fillStyle='#c99a8a';X.fillText('E A S T R E A C H',W*.79,H*.92);
+ // silos & cities
+ SILOS_W.forEach(s=>{X.fillStyle='#8ab88a';X.fillRect(s[0]*W-2.5,s[1]*H-2.5,5,5);});
+ SILOS_E.forEach(s=>{X.fillStyle='#c96a4a';X.fillRect(s[0]*W-2.5,s[1]*H-2.5,5,5);});
+ CITIES_W.forEach(s=>{X.strokeStyle='#8ab88a';X.beginPath();X.arc(s[0]*W,s[1]*H,4,0,7);X.stroke();});
+ CITIES_E.forEach(s=>{X.strokeStyle='#c96a4a';X.beginPath();X.arc(s[0]*W,s[1]*H,4,0,7);X.stroke();});
+ // arcs
+ arcs.forEach(a=>{if(a.t<1)a.t=Math.min(1,a.t+.006);
+  const mx=(a.x0+a.x1)/2,my=Math.min(a.y0,a.y1)-90;
+  X.strokeStyle=a.c;X.lineWidth=1.6;X.beginPath();
+  for(let t2=0;t2<=a.t;t2+=.02){
+   const x=(1-t2)*(1-t2)*a.x0+2*(1-t2)*t2*mx+t2*t2*a.x1;
+   const y=(1-t2)*(1-t2)*a.y0+2*(1-t2)*t2*my+t2*t2*a.y1;
+   t2?X.lineTo(x,y):X.moveTo(x,y);}
+  X.stroke();
+  if(a.t>=1&&!a.hit){a.hit=true;booms.push({x:a.x1,y:a.y1,t:0});}});
+ booms.forEach(b=>{b.t+=.03;
+  X.strokeStyle='rgba(232,184,74,'+Math.max(0,1-b.t)+')';X.lineWidth=2;
+  X.beginPath();X.arc(b.x,b.y,b.t*26,0,7);X.stroke();});
+ // DEFCON ladder
+ X.textAlign='left';X.font='500 12px "IBM Plex Mono"';
+ for(let i=5;i>=1;i--){const y=40+(5-i)*26;
+  X.fillStyle=i===defcon?(i<=2?'#c96a4a':'#e8b84a'):'#39402f';
+  X.fillRect(18,y,86,20);
+  X.fillStyle=i===defcon?'#0d100c':'#8a917e';
+  X.fillText('DEFCON '+i,26,y+14);}
+ // tension bar
+ X.fillStyle='#39402f';X.fillRect(W-120,40,100,14);
+ X.fillStyle=tension>65?'#c96a4a':tension>40?'#e8b84a':'#8ab88a';
+ X.fillRect(W-120,40,tension,14);
+ X.fillStyle='#8a917e';X.fillText('TENSION '+Math.round(tension),W-120,70);
+ X.fillText('PRESTIGE '+Math.round(opinion),W-120,90);
+ X.fillText('CRISIS '+Math.min(turn+1,10)+'/10',W-120,110);
+ if(state==='title'){X.fillStyle='rgba(13,16,12,.55)';X.fillRect(0,0,W,H);
+  X.textAlign='center';X.fillStyle='#dfe4d4';X.font='300 40px Fraunces, serif';
+  X.fillText('B R I N K',W/2,H/2-16);
+  X.font='400 11px "IBM Plex Mono"';X.fillStyle='#a8ae9a';
+  X.fillText('ten crises · keep tension under 100 · under 40 and the world goes home',W/2,H/2+14);}}
+function loop(){requestAnimationFrame(loop);draw();}
+loop();
+if(location.search.includes('qa=1')){state='play';turn=3;tension=58;opinion=61;defcon=3;
+ logLines=[{t:'FALSE CONTACT: hold and cross-check. tension -5',c:'good'},{t:'THE PARADE: match with a readiness drill. tension +7',c:'bad'},{t:'You take the watch. DEFCON 5.',c:'good'}];}
+if(location.search.includes('qa=end')){state='play';exchange();for(let i=0;i<200;i++){arcs.forEach(a=>{if(a.t<1)a.t=Math.min(1,a.t+.02);});booms.forEach(b=>b.t=Math.min(1,b.t+.02));}state='over';}
+</script></body></html>
